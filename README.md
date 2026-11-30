@@ -1,41 +1,82 @@
-# 🤖 SQL-AGENT: Autonomous Data Analysis & ETL Multi-Agent Framework
+# ⚡ SQL-AGENT: Autonomous Data Analysis & Sandboxed ETL Multi-Agent Framework
 
-A multi-agent data engineering and business intelligence system built with **LangGraph**, **LangChain**, and **PostgreSQL**. The system provides an autonomous conversational interface capable of understanding complex user requests, intelligently routing between **Natural Language to SQL Analysis** and **Automated ETL Pipeline Operations**, verifying query security, executing transformations, and presenting human-readable answers.
+[![Python Version](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
+[![LangGraph](https://img.shields.io/badge/orchestration-LangGraph-orange.svg)](https://github.com/langchain-ai/langgraph)
+[![LangChain](https://img.shields.io/badge/framework-LangChain-green.svg)](https://github.com/langchain-ai/langchain)
+[![Database](https://img.shields.io/badge/database-PostgreSQL-336791.svg)](https://www.postgresql.org/)
+[![Docker](https://img.shields.io/badge/sandbox-Docker%20Isolated-2496ED.svg)](https://www.docker.com/)
+[![AST Guard](https://img.shields.io/badge/security-AST%20sqlglot%20%26%20PythonGuard-blueviolet.svg)](https://github.com/tobymao/sqlglot)
+[![UI](https://img.shields.io/badge/interface-Next.js%20%2B%20FastAPI-000000.svg)](https://nextjs.org/)
+
+A production-grade, defense-in-depth multi-agent system built with **LangGraph**, **LangChain**, **PostgreSQL**, and **Docker**. The platform provides an autonomous conversational interface that intelligently routes requests between **Natural Language to Read-Only SQL Analytics** and **Automated, Sandboxed ETL Pipeline Operations**.
+
+Every query and script is protected by deterministic Abstract Syntax Tree (AST) guardrails, dual-stage LLM safety judges, read-only database transaction limits, and network-isolated Docker sandbox runtimes.
 
 ---
 
 ## 📑 Table of Contents
 
-- [Overview](#-overview)
+- [Key Features](#-key-features)
 - [System Architecture](#-system-architecture)
   - [1. Master Data Agent (Supervisor / Router)](#1-master-data-agent-supervisor--router)
-  - [2. SQL Analyst Agent (NL-to-SQL + Safety Guardrail)](#2-sql-analyst-agent-nl-to-sql--safety-guardrail)
-  - [3. ETL Analyst Agent (ReAct Pipeline Automation)](#3-etl-analyst-agent-react-pipeline-automation)
+  - [2. SQL Analyst Agent (NL-to-SQL + Dual-Stage Guardrails)](#2-sql-analyst-agent-nl-to-sql--dual-stage-guardrails)
+  - [3. ETL Analyst Agent (ReAct Loop + Isolated Docker Sandbox)](#3-etl-analyst-agent-react-loop--isolated-docker-sandbox)
+  - [4. Defense-in-Depth Security Matrix](#4-defense-in-depth-security-matrix)
 - [Project Directory Structure](#-project-directory-structure)
 - [State Schemas & Data Contracts](#-state-schemas--data-contracts)
 - [Detailed Component Breakdown](#-detailed-component-breakdown)
-  - [LLM Selection & Tiering (`utils/llm_picks.py`)](#llm-selection--tiering-utilsllm_pickspy)
-  - [Database Utility & Schema Introspection (`utils/database.py`)](#database-utility--schema-introspection-utilsdatabasepy)
-  - [ETL Toolkit (`utils/etl_tools.py`)](#etl-toolkit-utilsetl_toolspy)
-  - [Master Data Agent (`agents/data_agent.py`)](#master-data-agent-agentsdata_agentpy)
-  - [SQL Analyst Agent (`agents/sql_analyst.py`)](#sql-analyst-agent-agentssql_analystpy)
-  - [ETL Analyst Agent (`agents/etl_analyst.py`)](#etl-analyst-agent-agentsetl_analystpy)
+  - [LLM Selection & Provider Fallbacks (`utils/llm_picks.py`)](#llm-selection--provider-fallbacks-utilsllm_pickspy)
+  - [Deterministic SQL AST Guard (`utils/sql_guard.py`)](#deterministic-sql-ast-guard-utilssql_guardpy)
+  - [Deterministic Python AST Guard (`utils/python_guard.py`)](#deterministic-python-ast-guard-utilspython_guardpy)
+  - [Database Connector & Schema Introspection (`utils/database.py`)](#database-connector--schema-introspection-utilsdatabasepy)
+  - [ETL Toolkit & Docker Sandbox Runner (`utils/etl_tools.py` & `utils/sandbox_runner.py`)](#etl-toolkit--docker-sandbox-runner-utilsetl_toolspy--utilssandbox_runnerpy)
+  - [Full-Stack Web Studio (`backend/` & `frontend/`)](#full-stack-web-studio-backend--frontend)
 - [Database Schema (Ride-Sharing Domain)](#-database-schema-ride-sharing-domain)
-- [Prompts & System Instructions](#-prompts--system-instructions)
 - [Installation & Setup](#-installation--setup)
+  - [1. Prerequisites](#1-prerequisites)
+  - [2. Clone & Install Dependencies](#2-clone--install-dependencies)
+  - [3. Configure Environment Variables](#3-configure-environment-variables)
+  - [4. Seed PostgreSQL Database](#4-seed-postgresql-database)
+  - [5. Build Docker ETL Sandbox Image](#5-build-docker-etl-sandbox-image)
 - [Usage & Execution](#-usage--execution)
-- [Security, Guardrails & Best Practices](#-security-guardrails--best-practices)
-- [AI Model Context & Ingestion Guide](#-ai-model-context--ingestion-guide)
+  - [1. Launch Full-Stack Web Studio (FastAPI + Next.js)](#1-launch-full-stack-web-studio-fastapi--nextjs)
+  - [2. CLI Execution via Data Agent](#2-cli-execution-via-data-agent)
+  - [3. Execute Sub-Agents Directly](#3-execute-sub-agents-directly)
+  - [4. Generate Graph Architecture Diagrams](#4-generate-graph-architecture-diagrams)
+  - [5. Run Unit & Security Test Suites](#5-run-unit--security-test-suites)
+- [Security & Hardening Specifications](#-security--hardening-specifications)
+- [Developer & AI Agent Reference Guide](#-developer--ai-agent-reference-guide)
 
 ---
 
-## 🌟 Overview
+## 🌟 Key Features
 
-The **SQL-AGENT** system bridges the gap between raw analytical queries on structured databases and programmatic data extraction/transformation tasks. It operates as a hierarchical multi-agent state graph:
-
-1. **User Intent Classification**: Incoming queries are processed by a supervisor router that classifies the intent as either an analytical database query (`sql`) or an ETL operation (`etl`).
-2. **Safe NL-to-SQL Conversion**: Natural language questions are automatically rephrased, mapped to real database schemas with column types and sample rows, converted to executable PostgreSQL queries, and checked against a dedicated security judge before execution.
-3. **Automated ETL Operations**: REST APIs are queried to fetch JSON payloads, parsed into tabular formats (CSV, JSON, Parquet), dynamically inspected for schema context, transformed via LLM-generated Pandas code, and saved to designated target directories.
+- **Autonomous Intent Routing**: Distinguishes natural-language database analytical questions from external API ingestion and file transformation pipelines using structured classification.
+- **Natural Language to Read-Only SQL**:
+  - Dynamically introspects live PostgreSQL table schemas, column types, and sample records.
+  - Automatically curates ambiguous prompts into precise queries.
+  - Generates dialect-accurate PostgreSQL queries with default result limiting (`LIMIT 10`).
+- **Deterministic SQL AST Guard (`sqlglot`)**:
+  - Validates query structure at the parser level before database dispatch.
+  - Strictly restricts statements to `SELECT` and blocks multi-statement SQL injection attacks.
+  - Walks the AST to detect and reject dangerous DDL (`DROP`, `ALTER`, `CREATE`, `TRUNCATE`) or DML mutations (`INSERT`, `UPDATE`, `DELETE`).
+- **Structured LLM Security Judge**:
+  - Acts as a secondary semantic reviewer enforcing read-only constraints using Pydantic structured output.
+- **Transaction-Level Database Isolation**:
+  - Sets `SET TRANSACTION READ ONLY;` with execution and idle timeouts (`10s` / `15s`) to prevent long-running queries or lock contention.
+- **Automated REST API Ingestion**:
+  - Ingests structured JSON data from external REST APIs directly into tabular formats (`CSV`, `JSON`, `Parquet`).
+- **Pre-Execution Python AST Validation (`PythonGuard`)**:
+  - Analyzes LLM-generated Pandas transformation scripts using Python's `ast` visitor.
+  - Forbids system-level, process-spawning, or network imports (`os`, `sys`, `subprocess`, `socket`, `requests`, `urllib`, `shutil`, `ctypes`, `pickle`).
+  - Disallows hazardous built-in functions (`exec`, `eval`, `compile`, `__import__`, `globals`, `locals`).
+- **Hardened Docker Sandbox Execution (`SandboxRunner`)**:
+  - Runs Pandas transformations in an air-gapped container (`--network none`) with zero network egress.
+  - Enforces read-only root filesystems, ephemeral `/tmp` memory mounts (`tmpfs`), non-root execution (`worker` user), and hard CPU/RAM limits (`1.0 CPU`, `512MB RAM`).
+  - Guards against path traversal using absolute directory containment checks.
+- **Full-Stack Web Studio (`backend/` & `frontend/`)**:
+  - FastAPI REST + SSE backend (`backend/main.py`) with JWT/CSRF auth, two-phase HITL mutation staging/approval, schema exploration, and background ETL job orchestration.
+  - Next.js + React web interface (`frontend/`) for natural-language SQL analytics, controlled INSERT/UPDATE/DELETE mutation previews & approvals, ER diagram exploration, ETL pipelines, and audit logs.
 
 ---
 
@@ -43,48 +84,100 @@ The **SQL-AGENT** system bridges the gap between raw analytical queries on struc
 
 ### 1. Master Data Agent (Supervisor / Router)
 
-The entry point for all user requests is the `data_agent` state graph. It parses the incoming message and uses structured output to classify the query route.
+The entry point for all queries. It uses a structured LLM classifier to inspect user requests and route them to either the SQL Analyst or the ETL Analyst.
 
 ```mermaid
 flowchart TD
-    START([START]) --> RouterNode[router_node: Classify intent with LLM]
+    START([START]) --> RouterNode[router_node: Classify Intent with LLM]
     RouterNode --> RouteDecision{route_response}
     RouteDecision -->|sql| SQLNode[sql_node: Invoke SQL Analyst Graph]
+    RouteDecision -->|database_write| DBOpsNode[db_ops_node: Invoke Database Operations Agent]
     RouteDecision -->|etl| ETLNode[etl_node: Invoke ETL Analyst Graph]
-    SQLNode --> END([END])
-    ETLNode --> END([END])
+    RouteDecision -->|clarify| ClarifyNode[clarify_node: Ask User Clarification]
+    SQLNode --> END([END: Return Results])
+    DBOpsNode --> END([END: Return Approval Prompt or Outcome])
+    ETLNode --> END([END: Return Results])
+    ClarifyNode --> END([END: Return Clarification])
 ```
 
-### 2. SQL Analyst Agent (NL-to-SQL + Safety Guardrail)
-
-A sequential multi-step pipeline with an automated safety gate to prevent unauthorized data mutations or deletions:
+### 4. Database Operations Agent (Controlled DML + HITL Approval)
 
 ```mermaid
 flowchart TD
-    START([START]) --> CurateQues[curate_ques: Rephrase & clarify user query]
-    CurateQues --> PromptContext[prompt_query_context: Introspect PostgreSQL schema & sample rows]
-    PromptContext --> GenerateSQL[generate_sql: Produce Postgres SQL query]
-    GenerateSQL --> IsSafeSQL[is_safe_sql: LLM Judge validates query safety]
-    IsSafeSQL --> SafetyCheck{is_safe?}
-    SafetyCheck -->|Yes| ExecuteSQL[execute_sql: Run query on PostgreSQL]
-    SafetyCheck -->|No| CanceledSQL[canceled_sql: Reject execution & log safety reasons]
-    ExecuteSQL --> RepresentAnswer[represent_final_answer: Synthesize tabular results into plain language]
-    RepresentAnswer --> END([END])
+    START([START]) --> Introspect[introspect_schema: Live PK/FK/Trigger Metadata]
+    Introspect --> Plan[plan_operation: Structured LLM or Clarification]
+    Plan -->|needs_clarification| END([END: Ask Missing Fields])
+    Plan --> Guard[validate_sql: SQLGuard AST + Predicate & Function Policy]
+    Guard -->|rejected| END([END: Blocked & Audited])
+    Guard -->|valid| Impact[analyze_impact: AST PreviewCompiler + Trigger/Cascade Gate]
+    Impact -->|blocked / > MAX_AFFECTED_ROWS| END([END: Blocked & Audited])
+    Impact --> HITL[human_approval: Persist PENDING + Plan Hash + interrupt]
+    HITL -->|Command resume| Exec[verify_and_execute: Claim + SERIALIZABLE + Advisory Fence + Receipt]
+    Exec --> END([END: Commit / Rollback / UNKNOWN + Audit])
+```
+
+---
+
+### 2. SQL Analyst Agent (NL-to-SQL + Dual-Stage Guardrails)
+
+A sequential pipeline with two-tier security validation: deterministic AST parsing followed by an LLM safety judge.
+
+```mermaid
+flowchart TD
+    START([START]) --> CurateQues[curate_ques: Refine & clarify user question]
+    CurateQues --> QueryContext[prompt_query_context: Introspect live PostgreSQL schema & samples]
+    QueryContext --> GenerateSQL[generate_sql: Generate PostgreSQL query with LIMIT 10]
+    GenerateSQL --> DeterministicGuard[deterministic_sql_guard: AST validation via sqlglot]
+    
+    DeterministicGuard --> CheckAST{AST Passed?}
+    CheckAST -->|No| CanceledSQL[canceled_sql: Log rejection reason & abort]
+    CheckAST -->|Yes| LLMJudge[is_safe_sql: LLM Judge validates query semantics]
+    
+    LLMJudge --> CheckJudge{Judge Approved?}
+    CheckJudge -->|No| CanceledSQL
+    CheckJudge -->|Yes| ExecuteSQL[execute_sql: Run read-only query in PostgreSQL]
+    
+    ExecuteSQL --> FormatAnswer[represent_final_answer: Synthesize result into plain language]
+    FormatAnswer --> END([END])
     CanceledSQL --> END([END])
 ```
 
-### 3. ETL Analyst Agent (ReAct Pipeline Automation)
+---
 
-A cyclic tool-calling agent that iteratively determines required actions, extracts API endpoints, inspects sample data, and generates & runs Python Pandas code:
+### 3. ETL Analyst Agent (ReAct Loop + Isolated Docker Sandbox)
+
+A cyclic tool-calling ReAct agent capable of extracting API payloads and running secured Pandas transformations inside Docker.
 
 ```mermaid
 flowchart TD
-    START([START]) --> LLMNode[llm_node: Decide ETL steps & call tools]
-    LLMNode --> ToolCallCheck{tool_calls present?}
-    ToolCallCheck -->|Yes| ToolNode[tool_node: Execute extract_load_tool or transform_load_tool]
+    START([START]) --> LLMNode[llm_node: Plan pipeline & invoke tools]
+    LLMNode --> CheckTool{Tool calls present?}
+    CheckTool -->|Yes| ToolNode[tool_node: Dispatch tool call]
+    
+    subgraph ToolsAvailable["Registered Tools"]
+        ExtractTool["extract_load_tool: Fetch API to CSV / JSON / Parquet"]
+        TransformTool["transform_load_tool: Inspect schema, generate Pandas & execute"]
+    end
+    
+    ToolNode --> ToolsAvailable
+    ToolsAvailable --> PythonAST["PythonGuard AST Check"]
+    PythonAST --> DockerRun["Docker Sandbox: --network none, 512MB RAM"]
+    DockerRun --> ToolNode
     ToolNode --> LLMNode
-    ToolCallCheck -->|No| END([END: Return final message to user])
+    CheckTool -->|No| END([END: Final ETL Status])
 ```
+
+---
+
+### 4. Defense-in-Depth Security Matrix
+
+| Layer | Component | Mechanism | Threat Addressed |
+| :--- | :--- | :--- | :--- |
+| **SQL Syntax & AST** | `SQLGuard` (`sqlglot`) | Parses SQL AST; allows only single `exp.Select`; walks AST to reject forbidden nodes (`Insert`, `Update`, `Delete`, `Drop`, `Alter`, `Create`, `TruncateTable`). | SQL Injection, DDL schema tampering, accidental data mutation, multi-statement chaining. |
+| **SQL Semantic Review** | `is_safe_sql` (`JudgeSchema`) | LLM Judge verifies intent; confirms read-only semantics. | Prompt injection, subtle evasion attempts, administrative stored procedures. |
+| **Database Engine** | `DatabaseUtil` (`psycopg2`) | Sets `SET TRANSACTION READ ONLY;`, `statement_timeout = '10s'`, `idle_in_transaction_session_timeout = '15s'`. | Write operations at the engine level, denial-of-service from runaway queries. |
+| **Python Code AST** | `PythonGuard` (`ast`) | Pre-execution AST visitor checks code; bans modules (`os`, `sys`, `subprocess`, `socket`, `requests`, `urllib`, `shutil`, `ctypes`) and calls (`exec`, `eval`, `compile`). | Arbitrary code execution, host file read/write, reverse shells, supply-chain attacks. |
+| **Execution Sandbox** | `SandboxRunner` (`Docker`) | Non-root `worker` (uid 10001), `--network none`, `--read-only` root, `--tmpfs /tmp`, strict CPU/memory limits, path containment validation. | Container breakout, network exfiltration, resource exhaustion, host filesystem tampering. |
 
 ---
 
@@ -93,33 +186,86 @@ flowchart TD
 ```
 SQL-AGENT/
 │
-├── .env                              # Environment configuration (DB credentials & API keys)
+├── .env.example                      # Template for environment variables (NO API keys included)
 ├── .gitignore                        # Git exclusion rules
-├── .python-version                   # Python version specification (3.11+)
-├── pyproject.toml                    # Project dependencies and packaging metadata
-├── uv.lock                           # UV / pip lockfile
-├── README.md                         # Project documentation and AI reference guide
-├── feed_db.py                        # Database setup: DDL schemas & CSV data loader
-├── main.py                           # Application entry point for sample agent invocations
-├── test_schema_details.txt           # Sample dump of introspected database schema & rows
+├── .python-version                   # Python runtime pin (3.11+)
+├── pyproject.toml                    # UV / Pip project metadata and dependencies
+├── uv.lock                           # Locked dependency graph
+├── README.md                         # Project documentation and architectural specification
+├── main.py                           # CLI entry point for sample agent invocations
+├── feed_db.py                        # Database setup: DDL schema definition & CSV data loader
+├── test_schema_details.txt           # Sample dump of introspected schema metadata and sample rows
 │
-├── agents/                           # LangGraph agent definitions & graph visualizations
-│   ├── data_agent.py                 # Master supervisor router agent (dispatches to SQL or ETL)
-│   ├── data_agent_graph.png          # Visual graph rendering of the Data Agent
-│   ├── data_graph.py                 # Standalone graph builder for Data Agent schema visualization
-│   ├── etl_analyst.py                # ReAct ETL agent with tool bindings (extract & transform)
-│   ├── etl_analyst_graph.png         # Visual graph rendering of the ETL Analyst
-│   ├── etl_graph.py                  # Standalone graph builder for ETL Analyst schema visualization
-│   ├── sql_analyst.py                # Multi-node SQL generation, safety validation & execution agent
-│   └── sql_agent_graph.png           # Visual graph rendering of the SQL Analyst
+├── agents/                           # LangGraph agent definitions & graph exporters
+│   ├── data_agent.py                 # Supervisor router agent (sql, database_write, etl, clarify)
+│   ├── database_operations.py        # Checkpointed HITL Database Operations Agent
+│   ├── data_agent_graph.png          # Exported Mermaid visualization of Master Data Agent
+│   ├── data_graph.py                 # Graph visualization exporter for Data Agent
+│   ├── etl_analyst.py                # ReAct ETL agent with extraction & transformation tools
+│   ├── etl_analyst_graph.png         # Exported Mermaid visualization of ETL Analyst
+│   ├── etl_graph.py                  # Graph visualization exporter for ETL Analyst
+│   ├── sql_analyst.py                # Multi-node SQL generation, AST guard & execution agent
+│   ├── sql_agent_graph.png           # Exported Mermaid visualization of SQL Analyst
+│   └── sql_agent_graph.py            # Graph visualization exporter for SQL Analyst
 │
 ├── models/                           # Pydantic schemas and state specifications
-│   └── schema.py                     # AgentSchema, JudgeSchema, ETLAgentSchema, RouterSchema, DataAgentSchema
+│   ├── schema.py                     # AgentSchema, JudgeSchema, ETLAgentSchema, RouterSchema, DataAgentSchema
+│   ├── operation_schema.py           # DatabaseOperationPlan, ImpactAnalysisResult, OperationExecutionResult
+│   └── approval_schema.py            # ApprovalRecord, ApprovalStateEvent, AuditEvent
 │
-├── utils/                            # Core utilities, database connectors, and toolkits
-│   ├── database.py                   # PostgreSQL connection & dynamic schema extraction utility
-│   ├── etl_tools.py                  # API fetching, schema inspection, and dynamic code execution
-│   └── llm_picks.py                  # Model routing tier based on reasoning complexity (low/medium/high)
+├── utils/                            # Security guards, database connectors, and toolkits
+│   ├── approval_service.py           # Canonical plan hashing, HMAC transition chain & fenced reconciler
+│   ├── audit_logger.py               # Durable redacted mutation audit log
+│   ├── canonical.py                  # Typed canonical JSON serializer & advisory lock key derivation
+│   ├── database.py                   # Role-separated PostgreSQL connections & mutation metadata introspection
+│   ├── database_writer.py            # Thin compatibility re-exports for role connections
+│   ├── etl_tools.py                  # API fetching, schema inspection, and sandbox integration
+│   ├── impact_analyzer.py            # Deterministic AST-compiled impact analyzer & trigger/FK gate
+│   ├── llm_picks.py                  # Multi-provider LLM factory (Gemini, OpenRouter, Groq)
+│   ├── preview_compiler.py           # Deterministic SQLGlot AST-to-SELECT preview compiler
+│   ├── python_guard.py               # Deterministic Python AST validator for generated Pandas code
+│   ├── sandbox_runner.py             # Docker container manager with hardened runtime isolation
+│   ├── sql_guard.py                  # Deterministic SQL AST validator (SELECT + controlled DML)
+│   └── transaction_executor.py       # SERIALIZABLE fenced executor with pre/post-DML row limits & receipts
+│
+├── scripts/                          # PostgreSQL security & migration scripts
+│   ├── setup_postgres_roles.sql      # Least-privilege 4-role setup, governance schema & ACL audit
+│   ├── setup_db_security.py          # Identifier-safe Python runner for role & secret setup
+│   └── add_pk_sequences.sql          # Optional idempotent PK sequence migration
+│
+├── sandbox/                          # Docker container assets for isolated transformation execution
+│   ├── Dockerfile                    # Slim Python 3.11 container with non-root user
+│   ├── requirements.txt              # Sandbox dependencies (pandas, pyarrow)
+│   └── worker.py                     # Secure entry point with path containment validation
+│
+├── backend/                          # FastAPI REST API server for the web studio
+│   ├── main.py                       # FastAPI application entry point & CORS/lifespan setup
+│   ├── config.py                     # Backend configuration & environment settings
+│   ├── api/v1/                       # Versioned API endpoints (auth, dashboard, etl, health, history_audit, operations, schema, sql)
+│   ├── dependencies/                 # FastAPI auth & request dependencies
+│   ├── schemas/                      # API request/response Pydantic schemas
+│   └── services/                     # Business logic services (etl_job, history, operation_draft, schema, sql)
+│
+├── frontend/                         # Next.js (React/TypeScript) web interface
+│   ├── package.json                  # Frontend dependencies & scripts
+│   ├── src/app/                      # Next.js App Router pages (audit, etl, history, schema, settings, sql)
+│   ├── src/components/               # UI components (layout, providers, schema ER diagram, shared, sql, ui)
+│   ├── src/lib/                      # API client & utility helpers
+│   ├── src/stores/                   # Zustand workspace state store
+│   ├── src/types/                    # TypeScript API type definitions
+│   └── tests/                        # Frontend component tests
+│
+├── test/                             # Automated security, concurrency, recovery & unit test suites
+│   ├── test_approval_service.py      # Canonical hashing, HMAC transition chain, four-eyes & replay tests
+│   ├── test_crash_recovery.py        # Advisory-lock race, reconciler lock-hold & UNKNOWN recovery tests
+│   ├── test_database_operations.py   # Supervisor routing, clarification, SqliteSaver interrupt/resume & regressions
+│   ├── test_database_permissions.py  # Live PostgreSQL 4-role ACL, column & receipt boundary tests
+│   ├── test_fastapi_backend.py       # FastAPI backend endpoint & integration tests
+│   ├── test_impact_analyzer.py       # UPDATE FROM duplicate match, trigger/FK gates & INSERT SELECT projection tests
+│   ├── test_python_guard.py          # Unit tests verifying PythonGuard AST rules
+│   ├── test_sql_guard.py             # Legacy read-only SQLGuard AST tests
+│   ├── test_sql_guard_mutations.py   # Mutation AST, predicate, volatility & ON CONFLICT tests
+│   └── test_transaction_executor.py  # Rollback, row limits, snapshot drift & live PostgreSQL DELETE tests
 │
 ├── data/                             # Seed dataset and file pipeline storage
 │   ├── payments.csv                  # Ride-sharing payment transactions
@@ -130,7 +276,7 @@ SQL-AGENT/
 │   ├── extract/                      # Destination directory for extracted raw API outputs
 │   └── transform/                    # Destination directory for transformed analytical datasets
 │
-└── raw_data/                         # Workspace for temporary extracted files
+└── raw_data/                         # Temporary working directory for sandbox job isolation
     └── extracted_data.csv            # Sample extracted API dataset
 ```
 
@@ -138,24 +284,28 @@ SQL-AGENT/
 
 ## 📊 State Schemas & Data Contracts
 
-All agents communicate using structured Pydantic models defined in [`models/schema.py`](file:///d:/CollageProject/SQL-AGENT/models/schema.py).
+All agents communicate using structured Pydantic models defined in [`models/schema.py`](models/schema.py).
 
 ### 1. `AgentSchema` (SQL Analyst State)
-Used as the internal state for [`agents/sql_analyst.py`](file:///d:/CollageProject/SQL-AGENT/agents/sql_analyst.py):
-| Field | Type | Description |
-| :--- | :--- | :--- |
-| `messages` | `Annotated[list, add]` | Accumulator list of conversation messages. |
-| `user_question` | `str` | The raw input question submitted by the user. |
-| `curated_ques` | `str` | Cleaned and rephrased user question optimized for SQL generation. |
-| `prompt_query_context` | `str` | Full prompt including introspected schema info and execution instructions. |
-| `generated_sql_query` | `str` | Raw PostgreSQL statement generated by the LLM. |
-| `is_safe` | `Literal["Yes", "No"]` | Safety verdict provided by the SQL security judge. |
-| `comments` | `str` | Justification and comments from the security judge. |
-| `sql_query_execution_result` | `str` | Stringified query execution results from PostgreSQL. |
-| `final_answer` | `str` | Natural language synthesis presented back to the user. |
+State representation for [`agents/sql_analyst.py`](agents/sql_analyst.py):
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `messages` | `Annotated[List[Any], add]` | `[]` | Append-only message history for the conversational run. |
+| `user_question` | `str` | `""` | The original raw question provided by the user. |
+| `curated_ques` | `str` | `""` | Normalized and rephrased query optimized for SQL translation. |
+| `prompt_query_context` | `str` | `""` | Schema details and system instructions injected into the LLM prompt. |
+| `generated_sql_query` | `str` | `""` | Raw or normalized PostgreSQL statement generated by the model. |
+| `sql_guard_passed` | `bool` | `False` | Boolean flag indicating whether the deterministic AST guard approved the query. |
+| `sql_guard_reason` | `str` | `""` | Explanatory message from the deterministic AST guard. |
+| `normalized_sql` | `Optional[str]` | `None` | Formatted, dialect-standardized SQL string produced by `sqlglot`. |
+| `is_safe` | `Literal["Yes", "No"]` | `"No"` | Verdict from the LLM security reviewer. |
+| `comments` | `str` | `""` | Feedback and justification from the LLM security reviewer. |
+| `sql_query_execution_result`| `str` | `""` | Stringified tabular output from PostgreSQL execution. |
+| `final_answer` | `str` | `""` | Synthesized natural-language response presented to the user. |
 
 ### 2. `JudgeSchema` (Structured Output)
-Enforces a rigid response format from the safety judge model:
+Enforces strict JSON formatting from the LLM safety judge:
 ```python
 class JudgeSchema(BaseModel):
     answer: Literal["Yes", "No"] = Field(..., description="Indicates whether the generated SQL query is safe to execute or not")
@@ -163,7 +313,7 @@ class JudgeSchema(BaseModel):
 ```
 
 ### 3. `RouterSchema` (Structured Output)
-Used by the supervisor in [`agents/data_agent.py`](file:///d:/CollageProject/SQL-AGENT/agents/data_agent.py) to direct requests:
+Used by the supervisor in [`agents/data_agent.py`](agents/data_agent.py) for intent classification:
 ```python
 class RouterSchema(BaseModel):
     answer: Literal["sql", "etl"] = Field(..., description="Indicates whether the user's question is related to SQL or ETL operations")
@@ -173,77 +323,96 @@ class RouterSchema(BaseModel):
 ### 4. `ETLAgentSchema` (ETL Analyst State)
 ```python
 class ETLAgentSchema(BaseModel):
-    messages: Annotated[list, add] = Field(..., description="List of messages to be processed by the ETL agent")
+    messages: Annotated[List[Any], add] = Field(default_factory=list, description="List of messages to be processed by the ETL agent")
 ```
 
 ### 5. `DataAgentSchema` (Supervisor State)
 ```python
 class DataAgentSchema(BaseModel):
-    messages: Annotated[list, add] = Field(..., description="List of messages to be processed by the Data agent")
-    route_response: str = Field(..., description="The response from the router indicating whether to route to SQL or ETL operations")
+    messages: Annotated[List[Any], add] = Field(default_factory=list, description="List of messages to be processed by the Data agent")
+    route_response: str = Field(default="", description="The response from the router indicating whether to route to SQL or ETL operations")
 ```
 
 ---
 
 ## 🔧 Detailed Component Breakdown
 
-### LLM Selection & Tiering (`utils/llm_picks.py`)
-Centralized model factory that switches models and parameter configurations based on complexity levels:
-- **`low`**: Uses `gpt-5.6-luna` (`temperature=0`, `reasoning_effort="none"`). Used for fast tasks: query curation, final answer formatting, and initial intent routing.
-- **`medium`**: Uses `gpt-5.6-terra` (`temperature=0`, `reasoning_effort="none"`). Used for analytical reasoning: SQL code generation, safety judging, and ReAct tool selection.
-- **`high`**: Uses `gpt-5.6-sol` (`temperature=0`, `reasoning_effort="none"`). Reserved for deep multi-step queries or high-complexity transformations.
+### LLM Selection & Provider Fallbacks (`utils/llm_picks.py`)
+Centralized model factory supporting primary and fallback providers:
+- **Primary Provider**: **Google Gemini** via `langchain-google-genai` (configured with `GOOGLE_API_KEY`, defaulting to `gemini-3.7-flash` or custom `GEMINI_MODEL`).
+- **Dynamic Fallbacks**: If `GOOGLE_API_KEY` is not detected in `.env`, the factory automatically switches to:
+  1. **OpenRouter** (`OPENROUTER_API_KEY` with `ChatOpenAI`, configurable base URL and model).
+  2. **Groq** (`GROQ_API_KEY` with `ChatGroq`, default `llama-3.3-70b-versatile`).
+- **Complexity Tiers**:
+  - `low`: Low latency, temperature 0. Used for query curation, intent classification, and answer synthesis.
+  - `medium`: Analytical reasoning, temperature 0. Used for SQL generation, safety judging, and ReAct tool selection.
+  - `high`: Reserved for deep reasoning and complex transformations.
 
-### Database Utility & Schema Introspection (`utils/database.py`)
+### Deterministic SQL AST Guard (`utils/sql_guard.py`)
+Built on `sqlglot`, providing deterministic, parser-level query validation:
+- Parses the query specifically using the PostgreSQL dialect.
+- Validates that the input contains **exactly one** SQL statement, defeating semicolon-based injection.
+- Ensures the top-level AST statement is strictly an instance of `exp.Select`.
+- Traverses every node in the AST (`statement.walk()`) to ensure no forbidden operations exist anywhere within subqueries or CTEs:
+  - `exp.Insert`, `exp.Update`, `exp.Delete`, `exp.Drop`, `exp.Alter`, `exp.Create`, `exp.TruncateTable`.
+- Transpiles and normalizes the approved query back into standard PostgreSQL SQL (`statement.sql(dialect="postgres")`).
+
+### Deterministic Python AST Guard (`utils/python_guard.py`)
+Inspects LLM-generated transformation code prior to sandbox submission using Python's native `ast` library:
+- **Forbidden Imports**: Blocks imports of operating system or networking modules (`os`, `sys`, `subprocess`, `socket`, `shutil`, `ctypes`, `requests`, `urllib`, `http`, `pickle`, `multiprocessing`, `threading`, etc.).
+- **Forbidden Function Calls**: Intercepts dynamic evaluation or inspection calls (`exec()`, `eval()`, `compile()`, `__import__()`, `globals()`, `locals()`, `breakpoint()`).
+- Returns a structured `PythonValidationResult(is_safe, reason)`.
+
+### Database Connector & Schema Introspection (`utils/database.py`)
 Encapsulates PostgreSQL interaction via `psycopg2`:
-- **`schema_details(schema_name="public")`**: Automatically fetches:
-  - All tables in the schema from `information_schema.tables`.
-  - All column names and data types from `information_schema.columns`.
-  - Up to 5 sample rows per table (`SELECT * FROM {schema}.{table} LIMIT 5`).
-  - Formats this metadata into a consolidated text block injected into the LLM prompt.
-- **`execute_sql(query)`**: Executes queries against PostgreSQL, performs `cursor.fetchall()`, commits the transaction, and returns stringified results.
+- **`schema_details(schema_name="public")`**: Dynamically queries `information_schema.tables` and `information_schema.columns` to extract table names, column names, and data types. Gathers up to 5 live sample records per table (`LIMIT 5`) to supply realistic few-shot context to the SQL generator.
+- **`execute_sql(query)`**: Executes queries with read-only transaction guarantees:
+  ```sql
+  SET TRANSACTION READ ONLY;
+  SET LOCAL statement_timeout = '10s';
+  SET LOCAL idle_in_transaction_session_timeout = '15s';
+  ```
+  Safely truncates maximum fetched records to 1,000 rows to prevent host memory exhaustion.
 
-### ETL Toolkit (`utils/etl_tools.py`)
-Three core utility functions wrapped by agent tools:
-1. **`extract_load(url, output_folder, format)`**:
-   - Performs an HTTP GET request to a REST API.
-   - Extracts JSON and normalizes it using `pd.json_normalize(data['results'])`.
-   - Exports the dataframe into `csv`, `json`, or `parquet` at the target folder.
-2. **`transform_load_context(file_path)`**:
-   - Reads existing tabular files (`.csv`, `.json`, `.parquet`).
-   - Returns the top 3 rows (`df.head(3)`) to serve as context for code generation.
-3. **`execute_code(code)`**:
-   - Executes dynamic Python code strings using `exec(code)` within the local runtime.
+### ETL Toolkit & Docker Sandbox Runner (`utils/etl_tools.py` & `utils/sandbox_runner.py`)
+- **API Extraction (`ETLTools.extract_load`)**: Fetches remote REST API JSON responses using standard library HTTP clients, normalizes nested objects via `pd.json_normalize`, and exports to CSV, JSON, or Parquet.
+- **Context Generation (`ETLTools.transform_load_context`)**: Reads sample rows and column types from input files to inform the code-generation prompt.
+- **Sandbox Orchestration (`SandboxRunner` & `ETLSandboxService`)**:
+  - Creates a dedicated, ephemeral job folder for each run (`raw_data/jobs/job_<uuid>`).
+  - Stages the input dataset and writes `job.py`.
+  - Executes the script within `sql-agent-etl-sandbox` with the following parameters:
+    ```bash
+    docker run --rm \
+      --network none \
+      --cpus=1.0 \
+      --memory=512m \
+      --pids-limit=64 \
+      --read-only \
+      --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+      --mount type=bind,source=<job_dir>/input,target=/workspace/input,readonly \
+      --mount type=bind,source=<job_dir>/output,target=/workspace/output \
+      --mount type=bind,source=<job_dir>/job.py,target=/workspace/job.py,readonly \
+      sql-agent-etl-sandbox /workspace/job.py
+    ```
+  - Verifies that output files exist, are non-empty, and contain readable data (`_validate_output_file`) before publishing to the target destination.
 
-### Master Data Agent (`agents/data_agent.py`)
-- **`router_node`**: Uses `pick_llm("low").with_structured_output(RouterSchema)` to determine whether the user query is intended for database queries (`sql`) or pipeline tasks (`etl`).
-- **`sql_node`**: Prepares the `AgentSchema` payload and calls `sql_analyst.invoke()`.
-- **`etl_node`**: Prepares the `ETLAgentSchema` payload and calls `etl_analyst.invoke()`.
-
-### SQL Analyst Agent (`agents/sql_analyst.py`)
-Operates as a deterministic LangGraph state machine:
-1. **`curate_ques`**: Normalizes slang, corrects ambiguous phrasing, and refines the question.
-2. **`prompt_query_context`**: Pulls the live PostgreSQL schema and embeds it alongside the curated question.
-3. **`generate_sql`**: Instructs the LLM to output pure executable PostgreSQL SQL, adding a `LIMIT 10` safeguard unless specified otherwise.
-4. **`is_safe_sql`**: Evaluates the query against a strict read-only policy. Detects and rejects `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, or `CREATE`.
-5. **Conditional Branching (`is_safe_sql_edge`)**:
-   - `execute_sql`: Runs only if approved by the judge.
-   - `canceled_sql`: Aborts execution if flagged, explaining the judge's feedback.
-6. **`represent_final_answer`**: Converts raw database tuples into clean, business-friendly answers.
-
-### ETL Analyst Agent (`agents/etl_analyst.py`)
-Implements an autonomous agent with LangChain `@tool` definitions:
-- **`extract_load_tool`**: Triggers `ETLTools.extract_load()`.
-- **`transform_load_tool`**:
-  - Reads data schema context using `transform_load_context`.
-  - Prompts an LLM to generate pure Pandas transformation code.
-  - Automatically strips Markdown fences and executes the code with `execute_code`.
-- **ReAct Execution Loop**: Loops between `llm_node` and `tool_node` until all data processing steps are fulfilled.
+### Full-Stack Web Studio (`backend/` & `frontend/`)
+Provides a Next.js + FastAPI interface for executing SQL analytics, controlled HITL database mutations (`INSERT`, `UPDATE`, `DELETE`), and sandboxed ETL jobs:
+- **System Health Probes (`/api/v1/health`)**: Live checks for PostgreSQL connectivity, `data/governance.db`, and Docker daemon availability.
+- **SQL & Mutation Workspaces (`/sql`)**:
+  - Read-only natural-language SQL analytics with live SSE streaming, AST validation badges, and chart hints.
+  - Two-phase controlled DML (`INSERT`, `UPDATE`, `DELETE`) workspace with dynamic schema-driven forms, `PreviewCompiler` impact analysis (before/after row diffs & risk level), and cryptographic HITL approval/cancellation.
+- **Schema Explorer & Audit (`/schema`, `/history`, `/audit`)**:
+  - Interactive ER diagram and live table metadata explorer.
+  - Execution history and redacted mutation audit log feed.
+- **ETL Pipeline Studio (`/etl`)**:
+  - Async REST API extraction with SSRF protection and Docker-sandboxed Pandas transformation with dataset preview and download.
 
 ---
 
 ## 🗄 Database Schema (Ride-Sharing Domain)
 
-The system includes a preconfigured ride-sharing database populated via [`feed_db.py`](file:///d:/CollageProject/SQL-AGENT/feed_db.py) from CSV files in [`data/`](file:///d:/CollageProject/SQL-AGENT/data).
+The system includes a preconfigured relational schema populated by [`feed_db.py`](feed_db.py) from CSV files in [`data/`](data/):
 
 ```mermaid
 erDiagram
@@ -322,180 +491,216 @@ erDiagram
 
 ---
 
-## 💬 Prompts & System Instructions
-
-### 1. SQL Generation Prompt (`agents/sql_analyst.py`)
-```text
-You are an SQL analyst agent. Your task is to convert the user's natural language 
-query into Postgres SQL query that can be executed on the database. You are provided 
-with the user's original query and the schema details of the database, including
-table names, column names, data types, and sample data for each table so that 
-you can understand the structure of the database and generate an accurate SQL query.
-Unless user explicitly asks for specific number of rows, always limit the output to 10 rows.
-Note - Just generate the SQL query without any explanation or additional text because
-this query will be executed directly on the database. So, the output should be SQL
-ready to be executed without any modifications.  
-
-User's Original Query: {curated_question}
-
-Database Schema Details:
-{schema_info}
-```
-
-### 2. SQL Safety Judge Prompt (`agents/sql_analyst.py`)
-```text
-You are an SQL Judge for data security. Your task is to determine whether the SQL query is 
-safe or not. The SQL query should only be used for data retrieval and should not modify the 
-database in any way. Neither the SQL query nor the prompt should contain any SQL commands that can modify the
-database, such as INSERT, UPDATE, DELETE, DROP, ALTER, TRUNCATE, CREATE, or any other commands that can change
-the structure or content of the database. If the SQL query is safe, respond with 'Yes' otherwise respond with 
-'No'. Additionally, provide comments explaining your decision.
-Here's the SQL query to evaluate:
-{sql_query}
-```
-
-### 3. Pandas Transformation Code Prompt (`agents/etl_analyst.py`)
-```text
-You are a Python Data Analyst who uses Pandas to analyze data. 
-You need to provide only the Pandas Code that will help to perform the right ETL operations on the data stored in the file : {input_file_path}
-as per the user's question. Do not provide any explanation or comments, only
-the code should be provided. The code should be in a format that can be executed 
-in a Python environment with Pandas installed. 
-Don't write anything else than Pandas Code. 
-
-Create the Pandas Dataframe from the data stored in the file : {input_file_path} and then 
-write the code to transform and save the data at {output_folder}.
-Here's the user's question: {user_question}
-Here's the context of the data you will be analyzing: {top_3_rows}
-```
-
----
-
 ## ⚙️ Installation & Setup
 
 ### 1. Prerequisites
 - **Python 3.11+** installed.
-- **PostgreSQL 14+** running locally or accessible remotely.
-- Package manager: [`uv`](https://github.com/astral-sh/uv) (recommended) or `pip`.
+- **PostgreSQL 14+** running and accessible.
+- **Docker Desktop** or Docker Engine running (for isolated ETL transformations).
+- Package manager: [`uv`](https://github.com/astral-sh/uv) (recommended) or standard `pip`.
 
-### 2. Clone and Install Dependencies
+### 2. Clone & Install Dependencies
+
 ```bash
-git clone <repo-url>
+git clone <repository-url>
 cd SQL-AGENT
 
-# Using uv (fastest)
+# Using uv (recommended)
 uv sync
 
-# Or using standard pip
+# Or using standard pip and venv
 python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+# Windows:
+.venv\Scripts\activate
+# Linux/macOS:
+source .venv/bin/activate
+
 pip install -e .
 ```
 
 ### 3. Configure Environment Variables
-Create or verify the `.env` file in the root directory:
-```dotenv
-# Database Configuration
-database=postgres
-host=localhost
-user=postgres
-password=your_password
-port=5432
 
-# Model Provider API Keys
-OPENAI_API_KEY="your-openai-key"
-# Optional fallback providers configured in .env:
-# GROQ_API_KEY="..."
-# GEMINI_API_KEY="..."
-# OPENROUTER_APIKEY="..."
+Copy the provided [`.env.example`](.env.example) file to `.env`:
+
+```bash
+cp .env.example .env
 ```
 
-### 4. Populate PostgreSQL Database
-Run the seed script to create all relational tables and bulk-import sample CSV data using PostgreSQL `COPY`:
+Populate `.env` with your local database credentials and your chosen LLM provider API key:
+
+```dotenv
+# ==============================================================================
+# Database Configuration (PostgreSQL)
+# ==============================================================================
+HOST=localhost
+PORT=5432
+USER=postgres
+PASSWORD=your_postgres_password_here
+DATABASE=postgres
+
+# ==============================================================================
+# Primary LLM Provider: Google Gemini
+# ==============================================================================
+GOOGLE_API_KEY=your_google_api_key_here
+GEMINI_MODEL=gemini-3.7-flash
+
+# ==============================================================================
+# Optional Fallback Provider 1: OpenRouter (Used if GOOGLE_API_KEY is unset)
+# ==============================================================================
+# OPENROUTER_API_KEY=your_openrouter_api_key_here
+# LLM_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+# LLM_BASE_URL=https://openrouter.ai/api/v1
+
+# ==============================================================================
+# Optional Fallback Provider 2: Groq (Used if GOOGLE_API_KEY & OPENROUTER are unset)
+# ==============================================================================
+# GROQ_API_KEY=your_groq_api_key_here
+# GROQ_MODEL=llama-3.3-70b-versatile
+```
+
+> [!IMPORTANT]
+> Never commit actual API keys or database passwords to version control. The repository ignores `.env` by default.
+
+### 4. Seed PostgreSQL Database
+Run the loader script to create schemas, relational constraints, foreign keys, indexes, and bulk-load sample data from `data/*.csv`:
+
 ```bash
+# Using uv
+uv run python feed_db.py
+
+# Using standard python
 python feed_db.py
+```
+
+### 5. Build Docker ETL Sandbox Image
+Build the container image used by `SandboxRunner` to safely execute generated Pandas code:
+
+```bash
+docker build -t sql-agent-etl-sandbox ./sandbox
 ```
 
 ---
 
 ## 🚀 Usage & Execution
 
-### 1. Run the Primary Data Agent
-Execute [`main.py`](file:///d:/CollageProject/SQL-AGENT/main.py):
+### 1. Launch Full-Stack Web Studio (FastAPI + Next.js)
+Start the FastAPI backend server and Next.js frontend:
+
+```bash
+# Terminal 1: Start FastAPI backend
+uv run uvicorn backend.main:app --reload --port 8000
+
+# Terminal 2: Start Next.js frontend
+cd frontend
+npm install
+npm run dev
+```
+Open your browser at `http://localhost:3000` (API docs at `http://localhost:8000/api/docs`).
+
+---
+
+### 2. CLI Execution via Data Agent
+Run the main script or invoke the supervisor agent programmatically:
+
 ```bash
 python main.py
 ```
 
-Example programmatic invocation:
+Programmatic invocation example:
 ```python
 from agents.data_agent import data_agent
 from langchain_core.messages import HumanMessage
 
-# 1. Analytical Database Query
+# 1. Analytical Database Query (Dispatches to SQL Analyst)
 response_sql = data_agent.invoke({
     "messages": [HumanMessage(content="What are the top 5 most common payment methods and their total revenue?")],
     "route_response": ""
 })
-print("SQL Result:", response_sql)
+print("SQL Analyst Output:", response_sql["messages"][-1])
 
-# 2. ETL Ingestion & Transformation Task
+# 2. External API Ingestion & Transformation (Dispatches to ETL Analyst)
 response_etl = data_agent.invoke({
     "messages": [HumanMessage(content="Extract data from 'https://pokeapi.co/api/v2/pokemon' and save it to data/extract as a csv")],
     "route_response": ""
 })
-print("ETL Result:", response_etl)
+print("ETL Analyst Output:", response_etl["messages"][-1])
 ```
 
-### 2. Standalone Sub-Agent Execution
-- **Run Interactive Streamlit Web App**:
-  ```bash
-  uv run streamlit run app.py
-  ```
-- **Run SQL Analyst directly**:
-  ```bash
-  uv run python agents/sql_analyst.py
-  ```
-- **Run ETL Analyst directly**:
-  ```bash
-  uv run python agents/etl_analyst.py
-  ```
+---
 
-### 3. Exporting Graph Visualizations
-Generate and view updated Mermaid architecture diagrams:
+### 3. Execute Sub-Agents Directly
+
+Run the SQL Analyst Agent individually:
 ```bash
-uv run python agents/data_graph.py   # Generates data_agent_graph.png
-uv run python agents/etl_graph.py    # Generates agents/etl_analyst_graph.png
-uv run python agents/sql_agent_graph.py  # Generates sql_agent_graph.png
+python agents/sql_analyst.py
+```
+
+Run the ETL Analyst Agent individually:
+```bash
+python agents/etl_analyst.py
 ```
 
 ---
 
-## 🛡 Security, Guardrails & Best Practices
+### 4. Generate Graph Architecture Diagrams
+Regenerate Mermaid-based architecture diagrams:
 
-1. **Strict Read-Only SQL Policy**:
-   - The SQL Analyst passes every generated statement to `is_safe_sql`.
-   - Any query matching DDL (`DROP`, `ALTER`, `CREATE`, `TRUNCATE`) or DML mutation (`INSERT`, `UPDATE`, `DELETE`) is aborted with a refusal message explaining the violation.
-2. **Default Result Row Limiting**:
-   - The system prompt instructs the SQL generator to default to `LIMIT 10` unless explicitly requested by the user, preventing memory exhaustion and large database payload transfers.
-3. **Python Execution Sandboxing Note**:
-   - The ETL agent uses `exec()` in [`utils/etl_tools.py`](file:///d:/CollageProject/SQL-AGENT/utils/etl_tools.py). For untrusted production deployments, it is recommended to run this inside an isolated Docker container, a virtualized WebAssembly environment, or a sandbox such as e2b or gVisor.
+```bash
+python agents/data_graph.py       # Outputs data_agent_graph.png
+python agents/etl_graph.py        # Outputs agents/etl_analyst_graph.png
+python agents/sql_agent_graph.py  # Outputs sql_agent_graph.png
+```
 
 ---
 
-## 🧠 AI Model Context & Ingestion Guide
+### 5. Run Unit & Security Test Suites
+Verify that SQL and Python guardrails are functioning as expected:
 
-> **For other AI Models, Code Interpreters, and Autonomous Agents reading this repository:**
+```bash
+# Run SQL AST Guard tests (covers safe queries, DML, DDL, injections)
+python test/test_sql_guard.py
 
-When extending, debugging, or analyzing this project, adhere to the following architecture rules:
+# Run Python AST Guard tests (covers safe Pandas code, forbidden imports, forbidden calls)
+python test/test_python_guard.py
+```
+
+---
+
+## 🛡 Security & Hardening Specifications
+
+1. **Deterministic SQL Guard (`SQLGuard`)**:
+   - Every generated SQL string is parsed into an AST via `sqlglot` before database interaction.
+   - If a query fails parsing, contains multiple statements, or contains anything other than a read-only `SELECT`, it is aborted.
+2. **Semantic Judge (`is_safe_sql`)**:
+   - Analyzes queries for subtle destructive logic, stored procedure calls, or prompt injections using structured Pydantic output.
+3. **Engine-Level Isolation**:
+   - Queries are executed inside transactions explicitly declared as `SET TRANSACTION READ ONLY;`.
+   - Timeouts prevent resource exhaustion (`statement_timeout = '10s'`).
+4. **Deterministic Python Guard (`PythonGuard`)**:
+   - Parses generated code into Python AST nodes.
+   - Prevents execution of scripts importing dangerous modules (`os`, `subprocess`, `socket`, `requests`, `urllib`, etc.) or invoking dangerous functions (`exec`, `eval`, `compile`).
+5. **Air-Gapped Docker Sandbox (`SandboxRunner`)**:
+   - Network isolation (`--network none`) prevents data exfiltration.
+   - Read-only root filesystem prevents container compromise.
+   - Non-root user execution (`uid 10001`) prevents privilege escalation.
+   - Resource limits prevent CPU and memory exhaustion.
+   - Path containment checks prevent directory traversal attacks.
+
+---
+
+## 🧠 Developer & AI Agent Reference Guide
+
+> **Guidelines for developers and autonomous agents modifying or extending this codebase:**
 
 1. **State Isolation**:
-   - Always verify which state schema is being consumed. `AgentSchema` is strictly for `sql_analyst.py`, `ETLAgentSchema` is for `etl_analyst.py`, and `DataAgentSchema` is for `data_agent.py`.
-   - Modifying state attributes requires updating Pydantic classes in [`models/schema.py`](file:///d:/CollageProject/SQL-AGENT/models/schema.py).
+   - Keep agent states separated using the schemas in [`models/schema.py`](models/schema.py).
+   - Use `AgentSchema` for SQL workflows, `ETLAgentSchema` for ETL workflows, and `DataAgentSchema` for the router.
 2. **Message Accumulation**:
-   - All state schemas use `Annotated[list, add]` for message tracking. Do not overwrite `state.messages`; always return additions or append to lists.
-3. **Database Schema Dynamic Introspection**:
-   - The SQL Analyst does not hardcode table definitions. Any changes made to PostgreSQL schemas via SQL migrations or `feed_db.py` are dynamically picked up by `DatabaseUtil.schema_details()` on the next execution.
-4. **Structured Routing Convention**:
-   - Intent routing relies on `RouterSchema`. Any new agent domain (e.g., Vector RAG, Visualization Agent) should be added to `RouterSchema.answer` as an allowed literal, with a corresponding node added to `data_agent_graph`.
-5. **Model Tiers**:
-   - Keep model assignments aligned with [`utils/llm_picks.py`](file:///d:/CollageProject/SQL-AGENT/utils/llm_picks.py). Avoid hardcoding specific provider strings inside individual agent files.
+   - Message lists are declared as `Annotated[List[Any], add]`. Always append new messages rather than overwriting the entire history.
+3. **Dynamic Schema Introspection**:
+   - Do not hardcode database column names or schemas in agent prompts. Always rely on `DatabaseUtil.schema_details()` to ensure live schema synchronization.
+4. **Guardrail Integrity**:
+   - Never bypass `SQLGuard` or `PythonGuard` when adding new features.
+   - Always run the unit test suites in [`test/`](test/) when modifying security utilities or agent nodes.
+5. **Extending Routing**:
+   - To introduce a new agent domain (such as a Reporting or Vector Search Agent), add the new category to `RouterSchema.answer`, implement the corresponding agent graph, and register the node in [`agents/data_agent.py`](agents/data_agent.py).

@@ -126,19 +126,44 @@ class ETLTools:
         self.python_guard = PythonGuard()
         self.sandbox_service = ETLSandboxService(workspace=workspace)
 
-    def extract_load(self, url: str, output_folder: str, format: str = "csv") -> str:
+    def extract_load(
+        self,
+        url: str,
+        output_folder: str,
+        format: str = "csv",
+        output_filename: Optional[str] = None,
+        method: str = "GET",
+        params: Optional[Dict[str, Any]] = None,
+    ) -> str:
         """
         Extract data from an API endpoint URL and save it to output_folder
         in the requested format (csv, json, parquet).
         """
         try:
+            import urllib.parse
+
             dest_dir = Path(output_folder).resolve()
             dest_dir.mkdir(parents=True, exist_ok=True)
 
+            target_url = url
+            body_bytes = None
+            req_headers = {"User-Agent": "SQL-AGENT-ETL/1.0"}
+            norm_method = (method or "GET").upper().strip()
+
+            if params:
+                if norm_method == "GET":
+                    sep = "&" if "?" in target_url else "?"
+                    target_url = f"{target_url}{sep}{urllib.parse.urlencode(params)}"
+                else:
+                    body_bytes = json.dumps(params).encode("utf-8")
+                    req_headers["Content-Type"] = "application/json"
+
             # Fetch data from API
             req = urllib.request.Request(
-                url,
-                headers={"User-Agent": "SQL-AGENT-ETL/1.0"}
+                target_url,
+                data=body_bytes,
+                headers=req_headers,
+                method=norm_method,
             )
             with urllib.request.urlopen(req, timeout=30) as response:
                 raw_bytes = response.read()
@@ -164,7 +189,8 @@ class ETLTools:
 
             # Save in requested format
             norm_format = format.lower().strip()
-            out_filename = f"extracted_data.{norm_format}"
+            safe_stem = Path(output_filename).stem if output_filename else "extracted_data"
+            out_filename = f"{safe_stem}.{norm_format}"
             out_path = dest_dir / out_filename
 
             if norm_format == "csv":

@@ -70,15 +70,7 @@ def prompt_query_context(state: AgentSchema) -> dict:
     """Extracts database schema details and prepares the context prompt for SQL generation."""
     curated_question = state.curated_ques
 
-    conn_details = {
-       "host": os.environ.get("HOST"),
-        "port": int(os.environ.get("PORT")),
-        "user": os.environ.get("USER"),
-        "password": os.environ.get("PASSWORD"),
-        "dbname": os.environ.get("DATABASE"),
-    }
-
-    obj = DatabaseUtil(conn_details)
+    obj = DatabaseUtil()
     schema_info = obj.schema_details("public")
 
     prompt = f"""
@@ -190,15 +182,7 @@ def execute_sql(state: AgentSchema) -> dict:
     if not sql_query:
         raise RuntimeError("Execution blocked: SQL query is empty.")
 
-    conn_details = {
-        "host": os.environ.get("HOST"),
-        "port": int(os.environ.get("PORT")),
-        "user": os.environ.get("USER"),
-        "password": os.environ.get("PASSWORD"),
-        "dbname": os.environ.get("DATABASE"),
-    }
-
-    obj = DatabaseUtil(conn_details)
+    obj = DatabaseUtil()
     execution_result = obj.execute_sql(sql_query)
 
     return {"sql_query_execution_result": execution_result}

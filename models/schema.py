@@ -28,10 +28,24 @@ class ETLAgentSchema(BaseModel):
 
 
 class RouterSchema(BaseModel):
-    answer: Literal["sql", "etl"] = Field(..., description="Indicates whether the user's question is related to SQL or ETL operations")
-    comments: str = Field(..., description="Additional comments or feedback regarding the classification of the user's question")
+    answer: Literal["sql", "database_write", "etl", "clarify"] = Field(
+        ...,
+        description=(
+            "sql: Read-only analytical queries. "
+            "database_write: INSERT, UPDATE, DELETE or database record modifications. "
+            "etl: External data extraction and transformation workflows. "
+            "clarify: Ambiguous user requests requiring clarification before routing."
+        ),
+    )
+    comments: str = Field(..., description="Additional reasoning regarding the classification of the user's question")
+    clarification_question: str = Field(
+        default="",
+        description="Clarifying question to ask the user when answer is 'clarify'",
+    )
 
 
 class DataAgentSchema(BaseModel):
     messages: Annotated[List[Any], add] = Field(default_factory=list, description="List of messages to be processed by the Data agent")
-    route_response: str = Field(default="", description="The response from the router indicating whether to route to SQL or ETL operations")
+    route_response: str = Field(default="", description="The response from the router indicating which sub-agent handles the request")
+    clarification_question: str = Field(default="", description="Clarification prompt if request is ambiguous")
+    mutation_result: Optional[dict[str, Any]] = Field(default=None, description="Structured result from database operations workflow")

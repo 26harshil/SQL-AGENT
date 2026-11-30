@@ -141,6 +141,15 @@ def test_valid_mutations():
     )
     assert res.is_safe and res.uses_join, res.reason
 
+    # 8. Case-insensitive LOWER(...) and CAST(...) in WHERE predicates
+    for sql, params in [
+        ("DELETE FROM users WHERE LOWER(first_name) = LOWER(%(w_0)s) RETURNING user_id;", {"w_0": "harshil"}),
+        ("DELETE FROM users WHERE LOWER(email) = LOWER(%(w_0)s) RETURNING user_id;", {"w_0": "a@b.com"}),
+        ("DELETE FROM users WHERE user_id = CAST(%(w_0)s AS INTEGER) RETURNING user_id;", {"w_0": "10"}),
+    ]:
+        res = guard.validate(sql, expected_operation="DELETE", schema_metadata=MOCK_METADATA, parameters=params)
+        assert res.is_safe, f"{sql} failed: {res.reason}"
+
 
 @pytest.mark.parametrize(
     "sql,op,params",
@@ -152,6 +161,7 @@ def test_valid_mutations():
         ("UPDATE users SET city = %(c)s WHERE TRUE RETURNING user_id;", "UPDATE", {"c": "Rajkot"}),
         ("DELETE FROM users WHERE 1 = 1 RETURNING user_id;", "DELETE", {}),
         ("DELETE FROM users WHERE user_id = user_id RETURNING user_id;", "DELETE", {}),
+        ("DELETE FROM users WHERE LOWER(first_name) = LOWER(first_name) RETURNING user_id;", "DELETE", {}),
         ("DELETE FROM users WHERE user_id > %(a)s OR user_id <= %(b)s RETURNING user_id;", "DELETE", {"a": 0, "b": 0}),
         # Join key only without value filter
         ("UPDATE payments AS p SET payment_status = %(s)s FROM rides AS r WHERE p.ride_id = r.ride_id RETURNING p.payment_id;", "UPDATE", {"s": "x"}),

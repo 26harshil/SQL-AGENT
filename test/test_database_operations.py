@@ -212,3 +212,122 @@ def test_regression_existing_sql_and_etl_graphs_compile_and_guard():
     good_state = AgentSchema(generated_sql_query="SELECT user_id, city FROM users LIMIT 5;")
     guard_ok = deterministic_sql_guard(good_state)
     assert guard_ok["sql_guard_passed"] is True
+
+
+def test_delete_draft_fast_path_supports_all_user_fields_without_llm(tmp_path):
+    from unittest.mock import patch
+    from backend.dependencies.auth import ActorContext
+    from backend.schemas.db_ops import OperationDraftRequest, OperationStageRequest
+    from backend.services.operation_draft_service import OperationDraftService
+
+    meta_with_ord = {
+        "tables": {
+            "users": {
+                "columns": {
+                    "user_id": {"data_type": "integer", "udt_name": "int4", "is_nullable": False, "column_default": None, "is_generated": False, "ordinal_position": 1},
+                    "first_name": {"data_type": "character varying", "udt_name": "varchar", "is_nullable": False, "column_default": None, "is_generated": False, "ordinal_position": 2},
+                    "last_name": {"data_type": "character varying", "udt_name": "varchar", "is_nullable": False, "column_default": None, "is_generated": False, "ordinal_position": 3},
+                    "email": {"data_type": "character varying", "udt_name": "varchar", "is_nullable": False, "column_default": None, "is_generated": False, "ordinal_position": 4},
+                },
+                "not_null_no_default": ["user_id", "first_name", "last_name", "email"],
+                "primary_keys": ["user_id"],
+                "unique_constraints": [{"constraint_name": "users_email_key", "columns": ["email"]}],
+                "foreign_keys": [],
+                "referenced_by": [],
+                "enabled_triggers": [],
+                "generated_columns": [],
+            }
+        },
+        "pg_proc_builtins": {},
+        "prompt_context": "Table: users",
+    }
+
+    class FakeLookupCursor:
+        def __init__(self):
+            self.description = [("user_id",), ("first_name",), ("last_name",), ("email",)]
+            self.last_sql = ""
+            self.last_params = {}
+
+        def execute(self, sql, params=None):
+            if "SELECT *" in sql:
+                self.last_sql = sql
+                self.last_params = params or {}
+
+        def fetchall(self):
+            return [(10, "Harshil", "Solanki", "harshil@example.com")]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class FakeLookupConn:
+        def __init__(self):
+            self.cursor_obj = FakeLookupCursor()
+
+        def cursor(self):
+            return self.cursor_obj
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    class FakeLookupDB:
+        def get_mutation_metadata(self, schema_name="public"):
+            return meta_with_ord
+
+        def get_connection(self):
+            return FakeLookupConn()
+
+        @staticmethod
+        def _json_safe(v):
+            return v
+
+    svc = OperationDraftService(db_path=tmp_path / "gov.db", db_util=FakeLookupDB())
+    actor = ActorContext(actor_id="alice", roles=["db_writer"], auth_mode="demo")
+
+    # Fail if pick_llm is ever called for any of these requests
+    with patch("backend.services.operation_draft_service.pick_llm", side_effect=AssertionError("LLM should not be called")):
+        # 1. Explicit column filters (first_name, last_name, email, user_id)
+        for filt, expected_val in [
+            ({"first_name": "Harshil"}, "Harshil"),
+            ({"last_name": "Solanki"}, "Solanki"),
+            ({"email": "harshil@example.com"}, "harshil@example.com"),
+            ({"user_id": "10"}, 10),
+        ]:
+            resp = svc.create_draft(
+                OperationDraftRequest(operation_type="DELETE", table_name="users", filters=filt),
+                actor=actor,
+            )
+            assert not resp.needs_clarification
+            assert resp.target_table == "users"
+            assert len(resp.existing_records) == 1
+            draft_row = svc._get_draft(resp.draft_id)
+            assert draft_row["where_params"]["w_0"] == expected_val
+
+        # 2. Natural-language fast-path prompts (including "name Harshil Solanki")
+        for nl_prompt in [
+            "Delete the user whose email is harshil@example.com",
+            "Delete user with user_id 10",
+            "Delete user with last_name Solanki",
+            "Delete user with name Harshil Solanki",
+        ]:
+            resp = svc.create_draft(
+                OperationDraftRequest(operation_type="DELETE", prompt=nl_prompt),
+                actor=actor,
+            )
+            assert not resp.needs_clarification, resp.clarification_question
+            assert resp.target_table == "users"
+            assert len(resp.existing_records) == 1
+
+        # 3. Staging with selected_pks produces exact PK DELETE
+        plan = svc._compile_plan(
+            svc._get_draft(resp.draft_id),
+            OperationStageRequest(draft_id=resp.draft_id, selected_pks=[{"user_id": 10}]),
+            meta_with_ord,
+        )
+        assert plan.sql == "DELETE FROM users WHERE user_id = %(w_pk_0)s RETURNING user_id"
+        assert plan.parameters == {"w_pk_0": 10}

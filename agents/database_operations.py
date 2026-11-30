@@ -60,6 +60,13 @@ def build_database_operations_graph(
     def introspect_schema_node(state: DatabaseOperationState) -> dict[str, Any]:
         op_id = state.operation_id or str(uuid.uuid4())
         t_id = state.thread_id or str(uuid.uuid4())
+        if state.schema_metadata and state.schema_metadata.get("tables"):
+            return {
+                "operation_id": op_id,
+                "thread_id": t_id,
+                "schema_metadata": state.schema_metadata,
+                "schema_context": state.schema_context or state.schema_metadata.get("prompt_context", ""),
+            }
         metadata = _db_util.get_mutation_metadata("public")
         return {
             "operation_id": op_id,

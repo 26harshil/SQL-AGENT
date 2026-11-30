@@ -11,6 +11,7 @@ import type {
   OperationDraftResponse,
   OperationExecutionResponse,
   OperationPreviewResponse,
+  TableDetailResponse,
   TableSummaryListResponse,
 } from "@/types/api";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +36,8 @@ const EXAMPLES: Record<"INSERT" | "UPDATE" | "DELETE", string> = {
 export function MutationWorkspace({ operationType, recoveryOperationId }: MutationWorkspaceProps) {
   const [prompt, setPrompt] = useState("");
   const [selectedTable, setSelectedTable] = useState("");
+  const [filterValues, setFilterValues] = useState<Record<string, string>>({});
+  const [selectedRowIndices, setSelectedRowIndices] = useState<number[]>([]);
   const [draft, setDraft] = useState<OperationDraftResponse | null>(null);
   const [formValues, setFormValues] = useState<Record<string, unknown>>({});
   const [extraFields, setExtraFields] = useState<EditableField[]>([]);
@@ -50,7 +53,13 @@ export function MutationWorkspace({ operationType, recoveryOperationId }: Mutati
   const { data: tablesData } = useQuery({
     queryKey: ["schema-tables", "public"],
     queryFn: () => apiFetch<TableSummaryListResponse>("/schema/tables?schema=public"),
-    enabled: operationType === "INSERT",
+  });
+
+  const { data: selectedTableDetail } = useQuery({
+    queryKey: ["schema-table-detail", "public", selectedTable],
+    queryFn: () =>
+      apiFetch<TableDetailResponse>(`/schema/tables/${encodeURIComponent(selectedTable)}?schema=public&include_sample=false`),
+    enabled: Boolean(selectedTable) && operationType === "DELETE",
   });
 
   // Recover pending operation after browser refresh without auto-approving
@@ -74,9 +83,18 @@ export function MutationWorkspace({ operationType, recoveryOperationId }: Mutati
     };
   }, [recoveryOperationId, pendingOperationId, operationType]);
 
+  const activeFilters = Object.fromEntries(
+    Object.entries(filterValues).filter(([, v]) => v !== undefined && String(v).trim() !== "")
+  );
+  const hasActiveFilters = Boolean(selectedTable) && Object.keys(activeFilters).length > 0;
+
   const handleDraft = async () => {
-    if (!prompt.trim()) {
-      toast.warning(`Describe the ${operationType} operation first.`);
+    if (!prompt.trim() && !hasActiveFilters) {
+      toast.warning(
+        operationType === "DELETE"
+          ? "Describe the DELETE request or select a table and enter at least one field filter."
+          : `Describe the ${operationType} operation first.`
+      );
       return;
     }
     setLoadingDraft(true);
@@ -84,6 +102,7 @@ export function MutationWorkspace({ operationType, recoveryOperationId }: Mutati
     setPreview(null);
     setOutcome(null);
     setExtraFields([]);
+    setSelectedRowIndices([]);
     try {
       const res = await apiFetch<OperationDraftResponse>("/database/operations/draft", {
         method: "POST",
@@ -91,6 +110,7 @@ export function MutationWorkspace({ operationType, recoveryOperationId }: Mutati
           operation_type: operationType,
           prompt,
           table_name: selectedTable || null,
+          filters: hasActiveFilters ? activeFilters : {},
         }),
       });
       setDraft(res);
@@ -99,6 +119,9 @@ export function MutationWorkspace({ operationType, recoveryOperationId }: Mutati
         initialVals[f.name] = f.proposed_value ?? f.current_value ?? "";
       }
       setFormValues(initialVals);
+      if (operationType === "DELETE" && res.existing_records.length > 0) {
+        setSelectedRowIndices(res.existing_records.map((_, idx) => idx));
+      }
       if (res.needs_clarification) {
         toast.info("Additional details required before staging.");
       }
@@ -111,6 +134,23 @@ export function MutationWorkspace({ operationType, recoveryOperationId }: Mutati
 
   const handleStage = async () => {
     if (!draft) return;
+    let selectedPks: Record<string, unknown>[] = [];
+    if (operationType === "DELETE" && draft.existing_records.length > 0 && draft.primary_key_columns.length > 0) {
+      if (selectedRowIndices.length === 0) {
+        toast.warning("Select at least one matching record to delete.");
+        return;
+      }
+      selectedPks = selectedRowIndices
+        .map((idx) => draft.existing_records[idx])
+        .filter(Boolean)
+        .map((row) => {
+          const pkObj: Record<string, unknown> = {};
+          for (const pkCol of draft.primary_key_columns) {
+            pkObj[pkCol] = row[pkCol];
+          }
+          return pkObj;
+        });
+    }
     setLoadingStage(true);
     try {
       const res = await apiFetch<OperationPreviewResponse>("/database/operations/stage", {
@@ -118,6 +158,7 @@ export function MutationWorkspace({ operationType, recoveryOperationId }: Mutati
         body: JSON.stringify({
           draft_id: draft.draft_id,
           field_values: operationType === "DELETE" ? {} : formValues,
+          selected_pks: selectedPks,
         }),
       });
       setPreview(res);
@@ -223,10 +264,13 @@ export function MutationWorkspace({ operationType, recoveryOperationId }: Mutati
             >
               Use example: {EXAMPLES[operationType].slice(0, 68)}...
             </button>
-            {operationType === "INSERT" && tablesData?.tables && (
+            {tablesData?.tables && (
               <select
                 value={selectedTable}
-                onChange={(e) => setSelectedTable(e.target.value)}
+                onChange={(e) => {
+                  setSelectedTable(e.target.value);
+                  setFilterValues({});
+                }}
                 className="rounded-md border border-[var(--border)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs"
               >
                 <option value="">Auto-detect target table</option>
@@ -238,6 +282,43 @@ export function MutationWorkspace({ operationType, recoveryOperationId }: Mutati
               </select>
             )}
           </div>
+
+          {operationType === "DELETE" && selectedTableDetail?.columns && (
+            <div className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--sidebar)] p-3.5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                  Instant Column Filter for <span className="font-mono text-[var(--text-main)]">{selectedTable}</span> (any field)
+                </p>
+                {Object.keys(activeFilters).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterValues({})}
+                    className="text-[11px] text-[var(--primary)] hover:underline cursor-pointer"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {selectedTableDetail.columns.map((col) => (
+                  <div key={col.name} className="space-y-1">
+                    <label className="block font-mono text-[11px] text-[var(--text-muted)]">
+                      {col.name} <span className="opacity-60">({col.udt_name})</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={filterValues[col.name] || ""}
+                      onChange={(e) =>
+                        setFilterValues((prev) => ({ ...prev, [col.name]: e.target.value }))
+                      }
+                      placeholder={`Filter by ${col.name}...`}
+                      className="w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-main)] focus:outline-none focus:ring-1 focus:ring-[var(--primary)]"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <textarea
             value={prompt}
@@ -382,21 +463,90 @@ export function MutationWorkspace({ operationType, recoveryOperationId }: Mutati
 
             {operationType === "DELETE" && draft.existing_records.length > 0 && (
               <div className="space-y-3">
-                <p className="text-xs font-medium text-[var(--error)]">
-                  Target records matching deletion criteria ({draft.existing_records.length} found):
-                </p>
-                <DataTable
-                  columns={Object.keys(draft.existing_records[0])}
-                  rows={draft.existing_records}
-                  pageSize={10}
-                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-[var(--error)]">
+                    Target records matching deletion criteria ({draft.existing_records.length} found · {selectedRowIndices.length} selected):
+                  </p>
+                  {draft.existing_records.length > 1 && (
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRowIndices(draft.existing_records.map((_, i) => i))}
+                        className="text-[var(--primary)] hover:underline cursor-pointer"
+                      >
+                        Select all
+                      </button>
+                      <span className="text-[var(--border)]">|</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRowIndices([])}
+                        className="text-[var(--text-secondary)] hover:underline cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="max-h-[340px] overflow-auto rounded-lg border border-[var(--border)]">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead className="sticky top-0 z-10 bg-[var(--surface-elevated)] text-[var(--text-secondary)]">
+                      <tr className="border-b border-[var(--border)]">
+                        <th className="w-10 px-3 py-2">Select</th>
+                        {Object.keys(draft.existing_records[0]).map((col) => (
+                          <th key={col} className="whitespace-nowrap px-3 py-2 font-medium">
+                            {col}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {draft.existing_records.map((row, idx) => {
+                        const checked = selectedRowIndices.includes(idx);
+                        return (
+                          <tr
+                            key={idx}
+                            onClick={() =>
+                              setSelectedRowIndices((prev) =>
+                                prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
+                              )
+                            }
+                            className={`cursor-pointer transition-colors ${
+                              checked ? "bg-[var(--error)]/10" : "hover:bg-[var(--surface-elevated)]/60"
+                            }`}
+                          >
+                            <td className="px-3 py-2">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {}}
+                                aria-label={`Select row ${idx + 1}`}
+                              />
+                            </td>
+                            {Object.keys(draft.existing_records[0]).map((col) => (
+                              <td key={col} className="max-w-[240px] truncate whitespace-nowrap px-3 py-2 font-mono">
+                                {row[col] === null || row[col] === undefined ? (
+                                  <span className="italic text-[var(--text-muted)]">null</span>
+                                ) : (
+                                  String(row[col])
+                                )}
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
             <div className="flex justify-end">
               <Button
                 onClick={handleStage}
-                disabled={loadingStage}
+                disabled={
+                  loadingStage ||
+                  (operationType === "DELETE" && draft.existing_records.length > 0 && selectedRowIndices.length === 0)
+                }
                 variant={operationType === "DELETE" ? "destructive" : "default"}
               >
                 {loadingStage ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}

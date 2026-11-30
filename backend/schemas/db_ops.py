@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from backend.schemas.schema_explorer import ColumnSchema, ForeignKeyLookupOption
 
@@ -11,8 +11,17 @@ OperationType = Literal["INSERT", "UPDATE", "DELETE"]
 
 class OperationDraftRequest(BaseModel):
     operation_type: OperationType
-    prompt: str = Field(..., min_length=2, max_length=2000)
+    prompt: str = Field(default="", max_length=2000)
     table_name: Optional[str] = Field(default=None, max_length=64)
+    filters: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _validate_prompt_or_filters(self) -> "OperationDraftRequest":
+        has_prompt = len(self.prompt.strip()) >= 2
+        has_filters = bool(self.table_name and any(v is not None and str(v).strip() != "" for v in self.filters.values()))
+        if not has_prompt and not has_filters:
+            raise ValueError("Provide either a prompt (at least 2 characters) or a table_name with non-empty filters.")
+        return self
 
 
 class EditableField(BaseModel):

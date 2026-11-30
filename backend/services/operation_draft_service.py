@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -215,13 +216,199 @@ class OperationDraftService:
         finally:
             conn.close()
 
+    def _coerce_filter_value(self, col_name: str, raw_val: Any, col_meta: dict[str, Any]) -> Any:
+        dtype = (col_meta.get("data_type") or "").lower()
+        udt = (col_meta.get("udt_name") or "").lower()
+        text = str(raw_val).strip()
+        if any(tok in dtype or tok in udt for tok in ("int", "serial")) and "point" not in dtype:
+            try:
+                return int(text)
+            except ValueError as exc:
+                raise ValueError(f"Column '{col_name}' expects an integer value, got '{text}'.") from exc
+        if any(tok in dtype or tok in udt for tok in ("numeric", "decimal", "real", "double", "float")):
+            try:
+                return float(text)
+            except ValueError as exc:
+                raise ValueError(f"Column '{col_name}' expects a numeric value, got '{text}'.") from exc
+        if "bool" in dtype or udt == "bool":
+            low = text.lower()
+            if low in ("true", "t", "1", "yes"):
+                return True
+            if low in ("false", "f", "0", "no"):
+                return False
+            raise ValueError(f"Column '{col_name}' expects a boolean (true/false), got '{text}'.")
+        return text
+
+    def _build_where_from_filters(
+        self,
+        filters: dict[str, Any],
+        target_table: str,
+        tables_meta: dict[str, Any],
+    ) -> tuple[str, dict[str, Any], str]:
+        cols_meta = tables_meta[target_table]["columns"]
+        clauses: list[str] = []
+        params: dict[str, Any] = {}
+        desc_parts: list[str] = []
+        idx = 0
+        for raw_col, raw_val in filters.items():
+            if raw_val is None or str(raw_val).strip() == "":
+                continue
+            col = raw_col.lower().strip()
+            if col not in cols_meta:
+                raise ValueError(f"Unknown column '{raw_col}' on table '{target_table}'.")
+            c_meta = cols_meta[col]
+            coerced = self._coerce_filter_value(col, raw_val, c_meta)
+            pname = f"w_{idx}"
+            idx += 1
+            dtype = (c_meta.get("data_type") or "").lower()
+            if isinstance(coerced, str) and ("char" in dtype or "text" in dtype):
+                clauses.append(f"LOWER({col}) = LOWER(%({pname})s)")
+            else:
+                clauses.append(f"{col} = %({pname})s")
+            params[pname] = coerced
+            desc_parts.append(f"{col}={coerced!r}")
+        if not clauses:
+            raise ValueError("Please provide at least one non-empty filter field.")
+        return " AND ".join(clauses), params, ", ".join(desc_parts)
+
+    @staticmethod
+    def _detect_table_from_prompt(prompt: str, preferred_table: Optional[str], tables_meta: dict[str, Any]) -> str:
+        if preferred_table:
+            t = preferred_table.lower().strip()
+            if t in tables_meta:
+                return t
+        low = prompt.lower()
+        for t_name in tables_meta:
+            singular = t_name[:-1] if t_name.endswith("s") and len(t_name) > 2 else t_name
+            if re.search(rf"\b(?:{re.escape(t_name)}|{re.escape(singular)})\b", low):
+                return t_name
+        return ""
+
+    def _try_deterministic_delete_parse(
+        self,
+        prompt: str,
+        preferred_table: Optional[str],
+        tables_meta: dict[str, Any],
+    ) -> Optional[_DraftLLMOutput]:
+        """Fast zero-LLM parser for straightforward field-based DELETE requests."""
+        low = prompt.lower()
+        # Defer complex comparisons, ranges, joins, or negations to the LLM
+        if re.search(r"\b(or|between|before|after|greater|less|older|newer|more than|fewer|not|except|join)\b|[><!]", low):
+            return None
+
+        target_table = self._detect_table_from_prompt(prompt, preferred_table, tables_meta)
+        if not target_table or target_table not in tables_meta:
+            return None
+
+        cols_meta = tables_meta[target_table]["columns"]
+        extracted: dict[str, str] = {}
+
+        # 1. Explicit `<column> [= | is | :] <value>` (single token or quoted string)
+        # Sort longest column names first so `first_name` / `last_name` match before `name`
+        sorted_cols = sorted(cols_meta.keys(), key=len, reverse=True)
+        col_alt = "|".join(re.escape(c) for c in sorted_cols)
+        kv_pattern = re.compile(
+            rf"\b({col_alt})\b\s*(?:=|is|:|\bas\b)?\s*(?:'([^']+)'|\"([^\"]+)\"|([^\s,;]+))",
+            re.IGNORECASE,
+        )
+        for m in kv_pattern.finditer(prompt):
+            col = m.group(1).lower()
+            val = (m.group(2) or m.group(3) or m.group(4) or "").strip().rstrip(".")
+            if not val or val.lower() in {"is", "the", "a", "an", "and", "from", "with", "whose", "where", "to", "in"}:
+                continue
+            if col not in extracted:
+                extracted[col] = val
+
+        # 2. Email anywhere in prompt when table has an `email` column
+        if "email" in cols_meta and "email" not in extracted:
+            em = re.search(r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})", prompt)
+            if em:
+                extracted["email"] = em.group(1)
+
+        # 3. `name is <First> [<Last>]` when table has `first_name`/`last_name` and no `name` column
+        if (
+            "name" not in cols_meta
+            and "first_name" in cols_meta
+            and "first_name" not in extracted
+            and "last_name" not in extracted
+        ):
+            nm = re.search(
+                r"\bname\b\s*(?:=|is|:)?\s*(?:'([^']+)'|\"([^\"]+)\"|([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*)?))",
+                prompt,
+                re.IGNORECASE,
+            )
+            if nm:
+                raw_name = (nm.group(1) or nm.group(2) or nm.group(3) or "").strip()
+                parts = [p for p in raw_name.split() if p.lower() not in {"and", "with", "from", "where", "whose"}]
+                if len(parts) == 1:
+                    extracted["first_name"] = parts[0]
+                elif len(parts) >= 2 and "last_name" in cols_meta:
+                    extracted["first_name"] = parts[0]
+                    extracted["last_name"] = parts[1]
+
+        if not extracted:
+            return None
+
+        # Only short-circuit if the prompt looks like a single/conjunctive filter without leftover unknown clauses
+        try:
+            where_sql, where_params, desc = self._build_where_from_filters(extracted, target_table, tables_meta)
+        except ValueError:
+            return None
+
+        return _DraftLLMOutput(
+            target_table=target_table,
+            human_explanation=f"Delete record(s) from '{target_table}' matching {desc}.",
+            needs_clarification=False,
+            where_sql=where_sql,
+            where_params=where_params,
+        )
+
     def create_draft(self, req: OperationDraftRequest, *, actor: ActorContext) -> OperationDraftResponse:
         meta = self.db_util.get_mutation_metadata("public")
         tables_meta = meta.get("tables", {})
+        draft_id = str(uuid.uuid4())
 
-        llm = pick_llm("medium").with_structured_output(_DraftLLMOutput)
-        table_hint = f"Preferred target table: {req.table_name}" if req.table_name else ""
-        prompt = f"""
+        clean_filters = {
+            k: v for k, v in (req.filters or {}).items()
+            if v is not None and str(v).strip() != ""
+        }
+
+        parsed: Optional[_DraftLLMOutput] = None
+        target_table = (req.table_name or "").lower().strip()
+
+        if clean_filters and target_table:
+            if target_table not in tables_meta:
+                return OperationDraftResponse(
+                    draft_id=draft_id,
+                    operation_type=req.operation_type,
+                    target_table=target_table,
+                    needs_clarification=True,
+                    clarification_question=f"Table '{target_table}' was not found in schema 'public'.",
+                )
+            try:
+                where_sql, where_params, desc = self._build_where_from_filters(clean_filters, target_table, tables_meta)
+            except ValueError as exc:
+                return OperationDraftResponse(
+                    draft_id=draft_id,
+                    operation_type=req.operation_type,
+                    target_table=target_table,
+                    needs_clarification=True,
+                    clarification_question=str(exc),
+                )
+            parsed = _DraftLLMOutput(
+                target_table=target_table,
+                human_explanation=req.prompt.strip() or f"{req.operation_type} record(s) in '{target_table}' matching {desc}.",
+                needs_clarification=False,
+                where_sql=where_sql,
+                where_params=where_params,
+            )
+        elif req.operation_type == "DELETE" and req.prompt.strip():
+            parsed = self._try_deterministic_delete_parse(req.prompt, req.table_name, tables_meta)
+
+        if parsed is None:
+            llm = pick_llm("medium").with_structured_output(_DraftLLMOutput)
+            table_hint = f"Preferred target table: {req.table_name}" if req.table_name else ""
+            prompt = f"""
 You are a PostgreSQL schema-aware operation parser for {req.operation_type}.
 Given the schema and user request, extract structured fields WITHOUT executing anything.
 {table_hint}
@@ -231,7 +418,8 @@ SCHEMA:
 
 RULES:
 - Identify `target_table` (must exist in schema).
-- For UPDATE / DELETE: provide a parameterized PostgreSQL `where_sql` (without the keyword WHERE, using %(w_0)s placeholders) and `where_params` to locate the target record(s). If target record criteria are missing/ambiguous, set `needs_clarification=True` and ask `clarification_question`.
+- Use ONLY exact column names from the target table schema (e.g. `users` has `first_name` and `last_name`, NOT `name`). If the user says `name Harshil Solanki`, map it to `LOWER(first_name) = LOWER(%(w_0)s) AND LOWER(last_name) = LOWER(%(w_1)s)`. If only one name is given (e.g. `name Harshil`), map it to `LOWER(first_name) = LOWER(%(w_0)s)`.
+- For UPDATE / DELETE: provide a parameterized PostgreSQL `where_sql` (without the keyword WHERE, using %(w_0)s placeholders) and `where_params` to locate the target record(s). Use `LOWER(col) = LOWER(%(w_i)s)` for text columns so matching is case-insensitive, and `col = %(w_i)s` for numeric/boolean/date columns. Never use OR or literal values in `where_sql`. If target record criteria are missing/ambiguous, set `needs_clarification=True` and ask `clarification_question`.
 - For UPDATE: list ONLY the column names the user asked to modify in `requested_fields`, and put any extracted new values in `proposed_values`.
 - For INSERT: put any extracted column values in `proposed_values`. Do NOT invent values for missing fields; the UI form will collect them.
 - Provide a concise `human_explanation`.
@@ -239,9 +427,8 @@ RULES:
 USER REQUEST:
 {req.prompt}
 """.strip()
+            parsed = llm.invoke(prompt)
 
-        parsed: _DraftLLMOutput = llm.invoke(prompt)
-        draft_id = str(uuid.uuid4())
         target_table = (req.table_name or parsed.target_table or "").lower().strip()
 
         if parsed.needs_clarification or not target_table or target_table not in tables_meta:
@@ -255,13 +442,14 @@ USER REQUEST:
                 missing_required_columns=parsed.missing_required_columns,
             )
 
-        table_detail = self.schema_svc.get_table_detail(target_table, include_sample=False)
+        table_detail = self.schema_svc.get_table_detail(target_table, include_sample=False, metadata=meta)
         fk_options_by_col: dict[str, list[Any]] = {}
-        for col in table_detail.columns:
-            if col.foreign_key is not None:
-                fk_options_by_col[col.name] = self.schema_svc.lookup_fk_options(
-                    col.foreign_key.target_table, limit=25
-                )
+        if req.operation_type in ("INSERT", "UPDATE"):
+            for col in table_detail.columns:
+                if col.foreign_key is not None:
+                    fk_options_by_col[col.name] = self.schema_svc.lookup_fk_options(
+                        col.foreign_key.target_table, limit=25
+                    )
 
         existing_records: list[dict[str, Any]] = []
         if req.operation_type in ("UPDATE", "DELETE"):
@@ -286,6 +474,17 @@ USER REQUEST:
                         {c: self.db_util._json_safe(v) for c, v in zip(cols, r)}
                         for r in cur.fetchall()
                     ]
+            except Exception as exc:
+                return OperationDraftResponse(
+                    draft_id=draft_id,
+                    operation_type=req.operation_type,
+                    target_table=target_table,
+                    needs_clarification=True,
+                    clarification_question=(
+                        f"Could not look up records in '{target_table}' with those criteria ({exc}). "
+                        "Try selecting the table and using the column filter fields."
+                    ),
+                )
             finally:
                 conn.rollback()
                 conn.close()
@@ -353,7 +552,7 @@ USER REQUEST:
                 "draft_id": draft_id,
                 "operation_type": req.operation_type,
                 "actor_id": actor.actor_id,
-                "prompt": req.prompt,
+                "prompt": req.prompt.strip() or parsed.human_explanation,
                 "target_table": target_table,
                 "where_sql": parsed.where_sql,
                 "where_params": parsed.where_params,
@@ -480,6 +679,8 @@ USER REQUEST:
                 "user_question": draft["prompt"],
                 "requested_by": actor.actor_id,
                 "auth_mode": actor.auth_mode,
+                "schema_metadata": schema_metadata,
+                "schema_context": schema_metadata.get("prompt_context", ""),
                 "plan": compiled_plan,
             },
             config=config,

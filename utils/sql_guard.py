@@ -310,6 +310,22 @@ class SQLGuard:
                 return all(SQLGuard._is_allowed_value_expr(c, allow_column_math=True) for c in children)
         return False
 
+    @staticmethod
+    def _unwrap_where_column(expr: exp.Expression) -> Optional[exp.Column]:
+        """Return underlying Column if expr is a Column or safe string normalization (LOWER/UPPER/TRIM) of one."""
+        cur = expr
+        while isinstance(cur, (exp.Paren, exp.Lower, exp.Upper, exp.Trim)):
+            cur = cur.this
+        return cur if isinstance(cur, exp.Column) else None
+
+    @staticmethod
+    def _is_where_param_expr(expr: exp.Expression) -> bool:
+        """Return True if expr is a named %(param)s placeholder wrapped only in safe casts/normalizers."""
+        cur = expr
+        while isinstance(cur, (exp.Paren, exp.Cast, exp.Lower, exp.Upper, exp.Trim)):
+            cur = cur.this
+        return isinstance(cur, exp.Placeholder)
+
     @classmethod
     def _validate_restrictive_where(
         cls,
@@ -360,34 +376,38 @@ class SQLGuard:
             if not cls._is_column_in_expr(pred):
                 return f"Constant-only sub-predicate is forbidden: {pred.sql(dialect='postgres')}"
 
-            # Check self-comparison (col = col, col >= col)
+            # Check self-comparison (col = col, LOWER(col) = LOWER(col))
             if isinstance(pred, (exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE)):
                 left, right = pred.this, pred.expression
-                if isinstance(left, exp.Column) and isinstance(right, exp.Column):
-                    if left.sql(dialect="postgres").lower() == right.sql(dialect="postgres").lower():
+                left_col = cls._unwrap_where_column(left)
+                right_col = cls._unwrap_where_column(right)
+                if left_col is not None and right_col is not None:
+                    if left_col.sql(dialect="postgres").lower() == right_col.sql(dialect="postgres").lower():
                         return f"Self-referential column comparison is forbidden: {pred.sql(dialect='postgres')}"
                     # Both sides are columns -> join condition
-                    for col in (left, right):
+                    for col in (left_col, right_col):
                         t_ref = table_aliases.get((col.table or "").lower(), target_table if not col.table else "")
                         if t_ref == target_table:
                             has_target_col_predicate = True
-                else:
-                    # Column vs value/placeholder -> require parameterized value (except IS NULL / IS NOT NULL)
-                    for col in pred.find_all(exp.Column):
-                        t_ref = table_aliases.get((col.table or "").lower(), target_table if not col.table else "")
-                        if t_ref == target_table:
-                            has_target_col_predicate = True
-                    non_col = right if isinstance(left, exp.Column) else left
-                    if not isinstance(non_col, exp.Placeholder):
-                        return (
-                            f"Filter values in WHERE must use named %(param)s placeholders: "
-                            f"{pred.sql(dialect='postgres')}"
-                        )
+                elif left_col is not None and cls._is_where_param_expr(right):
+                    t_ref = table_aliases.get((left_col.table or "").lower(), target_table if not left_col.table else "")
+                    if t_ref == target_table:
+                        has_target_col_predicate = True
                     has_value_filter = True
+                elif right_col is not None and cls._is_where_param_expr(left):
+                    t_ref = table_aliases.get((right_col.table or "").lower(), target_table if not right_col.table else "")
+                    if t_ref == target_table:
+                        has_target_col_predicate = True
+                    has_value_filter = True
+                else:
+                    return (
+                        f"Filter values in WHERE must use named %(param)s placeholders: "
+                        f"{pred.sql(dialect='postgres')}"
+                    )
 
             elif isinstance(pred, exp.In):
-                col_part = pred.this
-                if not isinstance(col_part, exp.Column):
+                col_part = cls._unwrap_where_column(pred.this)
+                if col_part is None:
                     return f"Unsupported IN predicate left-hand side: {pred.sql(dialect='postgres')}"
                 t_ref = table_aliases.get((col_part.table or "").lower(), target_table if not col_part.table else "")
                 if t_ref == target_table:
@@ -397,7 +417,7 @@ class SQLGuard:
                 exprs = pred.expressions or []
                 if not exprs or len(exprs) > _get_max_affected_rows():
                     return "IN predicate list must be non-empty and bounded by MAX_AFFECTED_ROWS."
-                if not all(isinstance(e, exp.Placeholder) for e in exprs):
+                if not all(cls._is_where_param_expr(e) for e in exprs):
                     return "All IN predicate values must use named %(param)s placeholders."
                 has_value_filter = True
 
@@ -420,9 +440,10 @@ class SQLGuard:
                 has_value_filter = True
 
             elif isinstance(pred, (exp.Like, exp.ILike)):
-                if not isinstance(pred.this, exp.Column) or not isinstance(pred.expression, exp.Placeholder):
-                    return f"LIKE/ILIKE predicate must compare a column to a %(param)s placeholder."
-                t_ref = table_aliases.get((pred.this.table or "").lower(), target_table if not pred.this.table else "")
+                col_part = cls._unwrap_where_column(pred.this)
+                if col_part is None or not cls._is_where_param_expr(pred.expression):
+                    return "LIKE/ILIKE predicate must compare a column to a %(param)s placeholder."
+                t_ref = table_aliases.get((col_part.table or "").lower(), target_table if not col_part.table else "")
                 if t_ref == target_table:
                     has_target_col_predicate = True
                 has_value_filter = True

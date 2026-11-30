@@ -45,8 +45,9 @@ class SchemaService:
         table_name: str,
         schema_name: str = "public",
         include_sample: bool = True,
+        metadata: dict[str, Any] | None = None,
     ) -> TableDetailResponse:
-        meta = self.db_util.get_mutation_metadata(schema_name)
+        meta = metadata if metadata is not None else self.db_util.get_mutation_metadata(schema_name)
         t_key = table_name.lower()
         t_info = meta.get("tables", {}).get(t_key)
         if not t_info:
